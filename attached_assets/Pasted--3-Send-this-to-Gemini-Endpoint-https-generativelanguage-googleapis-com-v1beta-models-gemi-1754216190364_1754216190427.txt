@@ -1,0 +1,71 @@
+
+3. Send this to Gemini:
+- Endpoint: `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=process.env.GOOGLE_API_KEY`
+- Use `POST` with `Content-Type: application/json`
+- Show Gemini’s reply on UI and speak it
+
+4. Below the answer, include a toggle to show/hide reference search results
+
+---
+
+## 🌦 Weather Feature:
+- If user says “weather”, fetch from OpenWeather:
+- API Key: `process.env.OPENWEATHER_API_KEY`
+- Use city from IP or ask user for location
+- Respond with temperature, weather condition, and city
+
+---
+
+## 🎥 Video Call (LiveKit):
+- If user says “start a call”, connect to LiveKit:
+- URL: `process.env.LIVEKIT_URL`
+- API Key: `process.env.LIVEKIT_API_KEY`
+- API Secret: `process.env.LIVEKIT_API_SECRET`
+- Generate JWT client-side and start session
+- Embed video call in overlay container
+
+---
+
+## 🧠 Commands:
+- “Open YouTube” → open https://youtube.com
+- “Tell me a joke” → fetch a joke from joke API
+- “What can you do?” → list features
+- “Shut down” → hide assistant and stop listening
+
+---
+
+## 💾 Memory:
+- Ask user “What should I call you?” on first visit
+- Store name using Supabase linked to unique `user_id` or `device_id`
+- On reload, greet: “Welcome back, {{name}}”
+
+---
+
+## 🛠 Tech Summary:
+- HTML/CSS/JS only
+- Async `fetch()` for APIs
+- APIs:
+- Supabase (stored credentials)
+- Google Custom Search
+- Gemini (text generation)
+- OpenWeather
+- LiveKit
+- Use environment variables from Replit
+- Fully client-side app, deployable instantly
+
+---
+
+## 🧪 Example Use Case:
+User: “What’s the latest in AI research?”
+→ Google Search gets results
+→ Gemini summarizes based on sources
+→ Jarvis speaks the answer and shows it
+→ “View References” expands the raw search result snippets
+
+---
+
+This should behave and look exactly like the Jarvis shown in:
+- https://youtu.be/4a3pGlwkjU0
+- https://youtu.be/39Ch2Y09EyY
+
+Include animations, glow effects, voice feedback, and graceful error handling for all APIs. Respond like a real-time AI assistant with personality.
