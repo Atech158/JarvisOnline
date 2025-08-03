@@ -36,8 +36,13 @@ const server = http.createServer((req, res) => {
         const config = {
             GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
             GOOGLE_SEARCH_API_KEY: process.env.GOOGLE_SEARCH_API_KEY || '',
-            SEARCH_ENGINE_ID: process.env.SEARCH_ENGINE_ID || ''
+            SEARCH_ENGINE_ID: process.env.SEARCH_ENGINE_ID || '',
+            OPENWEATHER_API_KEY: process.env.OPENWEATHER_API_KEY || '',
+            LIVEKIT_URL: process.env.LIVEKIT_URL || '',
+            LIVEKIT_API_KEY: process.env.LIVEKIT_API_KEY || '',
+            LIVEKIT_API_SECRET: process.env.LIVEKIT_API_SECRET || ''
         };
+        console.log('Config requested - Weather key present:', !!process.env.OPENWEATHER_API_KEY);
         res.end(JSON.stringify(config));
         return;
     }

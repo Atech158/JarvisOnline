@@ -30,10 +30,11 @@ class JarvisAssistant {
         this.liveKitApiSecret = this.getEnvVar('LIVEKIT_API_SECRET', '');
         
         console.log('API Configuration:', {
-            hasGoogleSearch: this.googleSearchApiKey !== 'demo_key',
-            hasGemini: this.geminiApiKey !== 'demo_gemini_key',
-            hasWeather: this.openWeatherApiKey !== 'demo_weather_key',
-            hasLiveKit: !!this.liveKitUrl
+            hasGoogleSearch: this.googleSearchApiKey !== 'demo_key' && !!this.googleSearchApiKey,
+            hasGemini: this.geminiApiKey !== 'demo_gemini_key' && !!this.geminiApiKey,
+            hasWeather: this.openWeatherApiKey !== 'demo_weather_key' && !!this.openWeatherApiKey,
+            hasLiveKit: !!this.liveKitUrl,
+            weatherKey: this.openWeatherApiKey ? this.openWeatherApiKey.substring(0, 8) + '...' : 'not found'
         });
     }
 
@@ -228,13 +229,27 @@ class JarvisAssistant {
         this.showLoading('Thinking...');
 
         try {
+            // Parallel processing: Search and prepare Gemini call simultaneously
+            const promises = [];
+            
             // Step 1: Search Google for relevant information (if API keys available)
             let searchResults = [];
             if (this.googleSearchApiKey && this.googleSearchApiKey !== 'demo_key') {
                 this.updateLoadingText('Searching for information...');
-                searchResults = await this.searchGoogle(userMessage);
+                promises.push(this.searchGoogle(userMessage));
+            }
+
+            // Wait for search results (if any)
+            if (promises.length > 0) {
+                searchResults = await Promise.race([
+                    promises[0],
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('Search timeout')), 4000))
+                ]).catch((error) => {
+                    console.warn('Search failed or timed out:', error);
+                    return [];
+                });
                 
-                if (this.searchVisible) {
+                if (this.searchVisible && searchResults.length > 0) {
                     this.displaySearchResults(searchResults);
                 }
             }
@@ -311,8 +326,11 @@ class JarvisAssistant {
             let city = this.extractCityFromMessage(message);
             
             if (!city) {
-                // Try to get location from IP
-                city = await this.getCityFromIP();
+                // Try to get location from IP with timeout
+                city = await Promise.race([
+                    this.getCityFromIP(),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('IP location timeout')), 3000))
+                ]).catch(() => null);
             }
 
             if (!city) {
@@ -320,7 +338,7 @@ class JarvisAssistant {
             }
 
             const weather = await this.getWeather(city);
-            const response = `The current weather in ${weather.city} is ${weather.temperature}°C with ${weather.description}. ${weather.condition}`;
+            const response = `Certainly, sir. The current weather in ${weather.city} is ${weather.temperature}°C with ${weather.description}. It's quite ${weather.condition.toLowerCase()} today.`;
             
             this.hideLoading();
             this.addMessage(response, 'ai');
@@ -328,7 +346,14 @@ class JarvisAssistant {
         } catch (error) {
             console.error('Weather error:', error);
             this.hideLoading();
-            const errorResponse = "I apologize, but I'm having trouble accessing weather information at the moment.";
+            let errorResponse = "I apologize, but I'm having trouble accessing weather information at the moment.";
+            
+            if (error.message.includes('not configured')) {
+                errorResponse = "Sir, I require an OpenWeather API key to access weather information. Please ensure the weather service is properly configured.";
+            } else if (error.message.includes('401')) {
+                errorResponse = "The weather API key appears to be invalid. Please check your OpenWeather API configuration.";
+            }
+            
             this.addMessage(errorResponse, 'ai');
             this.speakResponse(errorResponse);
         }
@@ -359,24 +384,47 @@ class JarvisAssistant {
     }
 
     async getWeather(city) {
-        if (!this.openWeatherApiKey || this.openWeatherApiKey === 'demo_weather_key') {
+        if (!this.openWeatherApiKey || this.openWeatherApiKey === 'demo_weather_key' || this.openWeatherApiKey === '') {
             throw new Error('Weather API key not configured');
         }
 
-        const response = await fetch(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${this.openWeatherApiKey}&units=metric`);
-        
-        if (!response.ok) {
-            throw new Error(`Weather API error: ${response.status}`);
-        }
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
 
-        const data = await response.json();
-        
-        return {
-            city: data.name,
-            temperature: Math.round(data.main.temp),
-            description: data.weather[0].description,
-            condition: data.weather[0].main
-        };
+        try {
+            const response = await fetch(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${this.openWeatherApiKey}&units=metric`, {
+                signal: controller.signal
+            });
+            
+            clearTimeout(timeoutId);
+            
+            if (!response.ok) {
+                if (response.status === 401) {
+                    throw new Error('Weather API key is invalid (401)');
+                } else if (response.status === 404) {
+                    throw new Error(`City "${city}" not found (404)`);
+                } else {
+                    throw new Error(`Weather API error: ${response.status}`);
+                }
+            }
+
+            const data = await response.json();
+            
+            return {
+                city: data.name + (data.sys.country ? `, ${data.sys.country}` : ''),
+                temperature: Math.round(data.main.temp),
+                description: data.weather[0].description,
+                condition: data.weather[0].main,
+                humidity: data.main.humidity,
+                windSpeed: data.wind ? Math.round(data.wind.speed * 3.6) : 0 // Convert m/s to km/h
+            };
+        } catch (error) {
+            clearTimeout(timeoutId);
+            if (error.name === 'AbortError') {
+                throw new Error('Weather API request timed out');
+            }
+            throw error;
+        }
     }
 
     async tellJoke() {
@@ -539,11 +587,14 @@ Provide a comprehensive, well-structured response that seamlessly integrates the
             }],
             generationConfig: {
                 temperature: 0.7,
-                topK: 1,
-                topP: 1,
-                maxOutputTokens: 2048,
+                topK: 40,
+                topP: 0.95,
+                maxOutputTokens: 1024, // Reduced for faster responses
             },
         };
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
 
         try {
             const response = await fetch(url, {
@@ -551,8 +602,11 @@ Provide a comprehensive, well-structured response that seamlessly integrates the
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify(requestBody)
+                body: JSON.stringify(requestBody),
+                signal: controller.signal
             });
+
+            clearTimeout(timeoutId);
 
             if (!response.ok) {
                 throw new Error(`Gemini API error: ${response.status} ${response.statusText}`);
@@ -566,6 +620,10 @@ Provide a comprehensive, well-structured response that seamlessly integrates the
                 throw new Error('Invalid response format from Gemini API');
             }
         } catch (error) {
+            clearTimeout(timeoutId);
+            if (error.name === 'AbortError') {
+                throw new Error('Gemini API request timed out');
+            }
             console.error('Gemini API call failed:', error);
             throw error;
         }
