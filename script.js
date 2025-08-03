@@ -13,6 +13,7 @@ class JarvisAssistant {
         this.bindEvents();
         this.initializeVoice();
         this.initializeMemory();
+        this.setupAccountSystem();
         
         // API configuration - load after a short delay to allow config to load
         setTimeout(() => {
@@ -338,7 +339,7 @@ class JarvisAssistant {
             }
 
             const weather = await this.getWeather(city);
-            const response = `Certainly, sir. The current weather in ${weather.city} is ${weather.temperature}°C with ${weather.description}. It's quite ${weather.condition.toLowerCase()} today.`;
+            const response = `${weather.temperature}°C in ${weather.city}, ${weather.description}.`;
             
             this.hideLoading();
             this.addMessage(response, 'ai');
@@ -552,13 +553,18 @@ Simply speak to me or type your requests. I'm here to assist you, ${this.userNam
             });
         }
 
-        const prompt = `You are Jarvis, an intelligent assistant inspired by Tony Stark's AI from Iron Man. You are sophisticated, eloquent, and slightly witty with a British-style personality. Address users respectfully as "sir" or by their name (${this.userName || 'sir'}) when known.
+        const prompt = `You are Jarvis, Tony Stark's AI assistant. Be concise and direct - give ONLY the information requested.
 
-Use the following search results to answer the user question accurately, combining them with your knowledge while maintaining your distinctive JARVIS personality.
+CRITICAL: Keep responses under 30 words unless more detail is specifically requested.
+- If asked "what's the weather", just say temperature and condition
+- If asked a yes/no question, answer yes or no
+- If asked for specific info, provide just that info
+- Don't explain what you're doing or add commentary
+- Occasionally address user as "${this.userName || 'sir'}" but be brief
 
 User: ${userMessage}${referenceResults}
 
-Provide a comprehensive, well-structured response that seamlessly integrates the reference information. Begin with acknowledgments like "Certainly, sir" or "Of course, ${this.userName || 'sir'}" and use sophisticated yet accessible language with subtle wit when appropriate.`;
+Answer concisely as JARVIS would. No unnecessary words.`;
 
         try {
             // Using a simulated Gemini API call since we're in browser environment
@@ -743,6 +749,321 @@ Provide a comprehensive, well-structured response that seamlessly integrates the
         const div = document.createElement('div');
         div.textContent = text;
         return div.innerHTML;
+    }
+
+    setupAccountSystem() {
+        this.currentUser = this.loadUserFromStorage();
+        this.setupAccountEventListeners();
+        this.updateAccountButtonState();
+    }
+
+    setupAccountEventListeners() {
+        // Account button
+        document.getElementById('accountBtn').addEventListener('click', () => {
+            this.showAccountOverlay();
+        });
+
+        // Close account overlay
+        document.getElementById('closeAccount').addEventListener('click', () => {
+            this.hideAccountOverlay();
+        });
+
+        // Switch between login and register forms
+        document.getElementById('showRegister').addEventListener('click', (e) => {
+            e.preventDefault();
+            this.showRegisterForm();
+        });
+
+        document.getElementById('showLogin').addEventListener('click', (e) => {
+            e.preventDefault();
+            this.showLoginForm();
+        });
+
+        // Login form submission
+        document.getElementById('loginBtn').addEventListener('click', () => {
+            this.handleLogin();
+        });
+
+        // Register form submission
+        document.getElementById('registerBtn').addEventListener('click', () => {
+            this.handleRegister();
+        });
+
+        // Logout
+        document.getElementById('logoutBtn').addEventListener('click', () => {
+            this.handleLogout();
+        });
+
+        // Enter key handlers for forms
+        const loginInputs = ['loginEmail', 'loginPassword'];
+        loginInputs.forEach(id => {
+            document.getElementById(id).addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') this.handleLogin();
+            });
+        });
+
+        const registerInputs = ['registerName', 'registerEmail', 'registerPassword', 'confirmPassword'];
+        registerInputs.forEach(id => {
+            document.getElementById(id).addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') this.handleRegister();
+            });
+        });
+    }
+
+    showAccountOverlay() {
+        const overlay = document.getElementById('accountOverlay');
+        overlay.style.display = 'flex';
+        
+        if (this.currentUser) {
+            this.showUserProfile();
+        } else {
+            this.showLoginForm();
+        }
+    }
+
+    hideAccountOverlay() {
+        document.getElementById('accountOverlay').style.display = 'none';
+    }
+
+    showLoginForm() {
+        document.getElementById('loginForm').style.display = 'block';
+        document.getElementById('registerForm').style.display = 'none';
+        document.getElementById('userProfile').style.display = 'none';
+        document.getElementById('loginEmail').focus();
+    }
+
+    showRegisterForm() {
+        document.getElementById('loginForm').style.display = 'none';
+        document.getElementById('registerForm').style.display = 'block';
+        document.getElementById('userProfile').style.display = 'none';
+        document.getElementById('registerName').focus();
+    }
+
+    showUserProfile() {
+        document.getElementById('loginForm').style.display = 'none';
+        document.getElementById('registerForm').style.display = 'none';
+        document.getElementById('userProfile').style.display = 'block';
+        
+        document.getElementById('profileName').textContent = this.currentUser.name;
+        document.getElementById('profileEmail').textContent = this.currentUser.email;
+        document.getElementById('memberSince').textContent = new Date(this.currentUser.memberSince).toLocaleDateString();
+    }
+
+    async handleLogin() {
+        const email = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPassword').value;
+
+        if (!email || !password) {
+            this.showAuthMessage('Please fill in all fields', 'error');
+            return;
+        }
+
+        if (!this.isValidEmail(email)) {
+            this.showAuthMessage('Please enter a valid email address', 'error');
+            return;
+        }
+
+        // Simulate login (in a real app, this would make an API call)
+        const storedUser = this.getStoredUser(email);
+        
+        if (!storedUser) {
+            this.showAuthMessage('Account not found. Please create an account first.', 'error');
+            return;
+        }
+
+        if (storedUser.password !== this.hashPassword(password)) {
+            this.showAuthMessage('Invalid password. Please try again.', 'error');
+            return;
+        }
+
+        this.currentUser = storedUser;
+        this.saveUserToStorage(this.currentUser);
+        this.userName = this.currentUser.name;
+        localStorage.setItem('jarvis_user_name', this.userName);
+        
+        this.showAuthMessage('Welcome back, ' + this.currentUser.name + '!', 'success');
+        
+        setTimeout(() => {
+            this.showUserProfile();
+            this.updateAccountButtonState();
+            
+            // JARVIS greeting
+            const welcomeMessage = `Welcome back, ${this.currentUser.name}. JARVIS systems fully operational.`;
+            this.addMessage(welcomeMessage, 'ai');
+            this.speakResponse(welcomeMessage);
+        }, 1500);
+    }
+
+    async handleRegister() {
+        const name = document.getElementById('registerName').value.trim();
+        const email = document.getElementById('registerEmail').value.trim();
+        const password = document.getElementById('registerPassword').value;
+        const confirmPassword = document.getElementById('confirmPassword').value;
+
+        if (!name || !email || !password || !confirmPassword) {
+            this.showAuthMessage('Please fill in all fields', 'error');
+            return;
+        }
+
+        if (!this.isValidEmail(email)) {
+            this.showAuthMessage('Please enter a valid email address', 'error');
+            return;
+        }
+
+        if (password.length < 6) {
+            this.showAuthMessage('Password must be at least 6 characters long', 'error');
+            return;
+        }
+
+        if (password !== confirmPassword) {
+            this.showAuthMessage('Passwords do not match', 'error');
+            return;
+        }
+
+        // Check if user already exists
+        if (this.getStoredUser(email)) {
+            this.showAuthMessage('An account with this email already exists', 'error');
+            return;
+        }
+
+        // Create new user
+        const newUser = {
+            id: this.generateUserId(),
+            name: name,
+            email: email,
+            password: this.hashPassword(password),
+            memberSince: new Date().toISOString(),
+            lastLogin: new Date().toISOString()
+        };
+
+        this.saveUserAccount(newUser);
+        this.currentUser = newUser;
+        this.saveUserToStorage(this.currentUser);
+        this.userName = this.currentUser.name;
+        localStorage.setItem('jarvis_user_name', this.userName);
+
+        this.showAuthMessage('Account created successfully! Welcome to JARVIS, ' + name + '!', 'success');
+
+        setTimeout(() => {
+            this.showUserProfile();
+            this.updateAccountButtonState();
+            
+            // JARVIS greeting for new user
+            const welcomeMessage = `Welcome to JARVIS, ${name}. I am your personal AI assistant. How may I assist you today?`;
+            this.addMessage(welcomeMessage, 'ai');
+            this.speakResponse(welcomeMessage);
+        }, 1500);
+    }
+
+    handleLogout() {
+        this.currentUser = null;
+        this.userName = null;
+        localStorage.removeItem('jarvis_current_user');
+        localStorage.removeItem('jarvis_user_name');
+        
+        this.showAuthMessage('Logged out successfully', 'success');
+        
+        setTimeout(() => {
+            this.showLoginForm();
+            this.updateAccountButtonState();
+            
+            // JARVIS goodbye
+            const logoutMessage = "User session terminated. Thank you for using JARVIS.";
+            this.addMessage(logoutMessage, 'ai');
+            this.speakResponse(logoutMessage);
+        }, 1000);
+    }
+
+    loadUserFromStorage() {
+        const userData = localStorage.getItem('jarvis_current_user');
+        return userData ? JSON.parse(userData) : null;
+    }
+
+    saveUserToStorage(user) {
+        localStorage.setItem('jarvis_current_user', JSON.stringify(user));
+    }
+
+    getStoredUser(email) {
+        const users = JSON.parse(localStorage.getItem('jarvis_users') || '{}');
+        return users[email] || null;
+    }
+
+    saveUserAccount(user) {
+        const users = JSON.parse(localStorage.getItem('jarvis_users') || '{}');
+        users[user.email] = user;
+        localStorage.setItem('jarvis_users', JSON.stringify(users));
+    }
+
+    updateAccountButtonState() {
+        const accountBtn = document.getElementById('accountBtn');
+        const icon = accountBtn.querySelector('i');
+        const span = accountBtn.querySelector('span');
+        
+        if (this.currentUser) {
+            icon.className = 'fas fa-user-check';
+            span.textContent = this.currentUser.name.split(' ')[0]; // First name only
+            accountBtn.style.color = '#00ff88';
+        } else {
+            icon.className = 'fas fa-user';
+            span.textContent = 'Account';
+            accountBtn.style.color = '';
+        }
+    }
+
+    showAuthMessage(message, type) {
+        // Create or update message element
+        let messageEl = document.querySelector('.auth-message');
+        if (!messageEl) {
+            messageEl = document.createElement('div');
+            messageEl.className = 'auth-message';
+            messageEl.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                padding: 15px 20px;
+                border-radius: 8px;
+                color: white;
+                font-weight: bold;
+                z-index: 10000;
+                animation: slideIn 0.3s ease-out;
+                max-width: 300px;
+            `;
+            document.body.appendChild(messageEl);
+        }
+
+        messageEl.textContent = message;
+        messageEl.style.background = type === 'success' ? 
+            'linear-gradient(90deg, #00ff88, #00cc6a)' : 
+            'linear-gradient(90deg, #ff4757, #ff3742)';
+
+        // Clear any existing timeout
+        if (this.authMessageTimeout) {
+            clearTimeout(this.authMessageTimeout);
+        }
+
+        // Auto-hide after 3 seconds
+        this.authMessageTimeout = setTimeout(() => {
+            if (messageEl) {
+                messageEl.remove();
+            }
+        }, 3000);
+    }
+
+    isValidEmail(email) {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        return emailRegex.test(email);
+    }
+
+    hashPassword(password) {
+        // Simple hash function for demo purposes
+        // In a real application, use proper cryptographic hashing
+        let hash = 0;
+        for (let i = 0; i < password.length; i++) {
+            const char = password.charCodeAt(i);
+            hash = ((hash << 5) - hash) + char;
+            hash = hash & hash; // Convert to 32bit integer
+        }
+        return hash.toString();
     }
 }
 

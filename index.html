@@ -33,6 +33,10 @@
                 </div>
                 
                 <div class="controls">
+                    <button id="accountBtn" class="control-button">
+                        <i class="fas fa-user"></i>
+                        <span>Account</span>
+                    </button>
                     <button id="toggleSearch" class="control-button">
                         <i class="fas fa-search"></i>
                         <span>Toggle Search Results</span>
@@ -80,6 +84,55 @@
             <div class="loading-content">
                 <div class="loading-spinner"></div>
                 <div class="loading-text" id="loadingText">Thinking...</div>
+            </div>
+        </div>
+
+        <!-- Account System Overlay -->
+        <div class="account-overlay" id="accountOverlay" style="display: none;">
+            <div class="account-container">
+                <div class="account-header">
+                    <h3><i class="fas fa-user"></i> JARVIS Account System</h3>
+                    <button id="closeAccount" class="close-account-btn">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                
+                <!-- Login Form -->
+                <div id="loginForm" class="auth-form">
+                    <h4>Sign In to JARVIS</h4>
+                    <input type="email" id="loginEmail" placeholder="Email" required>
+                    <input type="password" id="loginPassword" placeholder="Password" required>
+                    <button id="loginBtn" class="auth-button">Sign In</button>
+                    <p class="auth-switch">Don't have an account? <a href="#" id="showRegister">Create Account</a></p>
+                </div>
+                
+                <!-- Registration Form -->
+                <div id="registerForm" class="auth-form" style="display: none;">
+                    <h4>Create JARVIS Account</h4>
+                    <input type="text" id="registerName" placeholder="Full Name" required>
+                    <input type="email" id="registerEmail" placeholder="Email" required>
+                    <input type="password" id="registerPassword" placeholder="Password" required>
+                    <input type="password" id="confirmPassword" placeholder="Confirm Password" required>
+                    <button id="registerBtn" class="auth-button">Create Account</button>
+                    <p class="auth-switch">Already have an account? <a href="#" id="showLogin">Sign In</a></p>
+                </div>
+                
+                <!-- User Profile -->
+                <div id="userProfile" class="user-profile" style="display: none;">
+                    <div class="profile-info">
+                        <div class="profile-avatar">
+                            <i class="fas fa-user-circle"></i>
+                        </div>
+                        <h4>Welcome, <span id="profileName"></span></h4>
+                        <p><strong>Email:</strong> <span id="profileEmail"></span></p>
+                        <p><strong>Member since:</strong> <span id="memberSince"></span></p>
+                        <p><strong>Status:</strong> <span class="premium-status">Active User</span></p>
+                    </div>
+                    <div class="profile-actions">
+                        <button id="editProfileBtn" class="profile-button">Edit Profile</button>
+                        <button id="logoutBtn" class="profile-button logout">Sign Out</button>
+                    </div>
+                </div>
             </div>
         </div>
 

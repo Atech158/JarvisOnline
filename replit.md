@@ -7,6 +7,7 @@ JARVIS is a comprehensive web-based AI assistant that replicates Tony Stark's so
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
+Recent requests: Make responses smarter to only give asked information in proper way, add account creation system.
 
 ## System Architecture
 
@@ -21,8 +22,10 @@ The application uses a sophisticated client-side JavaScript architecture with va
 - **User Memory**: Local storage of user names and preferences
 - **Weather Integration**: Real-time weather data with location detection
 - **Video Call System**: LiveKit video calling overlay system
+- **Account Management**: Complete user registration, login, and profile system with local storage
+- **Smart Response System**: Optimized AI responses to provide only requested information concisely
 
-The UI features a two-panel layout with voice controls on the left and chat interface on the right, plus overlay systems for video calls and loading states. The design uses a dark theme with animated cyan/blue glowing effects for an authentic Iron Man aesthetic.
+The UI features a two-panel layout with voice controls on the left and chat interface on the right, plus overlay systems for video calls, account management, and loading states. The design uses a dark theme with animated cyan/blue glowing effects for an authentic Iron Man aesthetic.
 
 ### AI Integration
 The system integrates with Google's Gemini AI through the `@google/genai` package for natural language processing and response generation. The architecture supports:
