@@ -5,11 +5,14 @@ class JarvisAssistant {
         this.synthesis = window.speechSynthesis;
         this.searchVisible = false;
         this.currentUtterance = null;
+        this.userName = localStorage.getItem('jarvis_user_name') || null;
+        this.userId = localStorage.getItem('jarvis_user_id') || this.generateUserId();
         
         this.initializeElements();
         this.initializeSpeechRecognition();
         this.bindEvents();
         this.initializeVoice();
+        this.initializeMemory();
         
         // API configuration - load after a short delay to allow config to load
         setTimeout(() => {
@@ -21,11 +24,55 @@ class JarvisAssistant {
         this.googleSearchApiKey = this.getEnvVar('GOOGLE_SEARCH_API_KEY', 'demo_key');
         this.searchEngineId = this.getEnvVar('SEARCH_ENGINE_ID', 'demo_cx');
         this.geminiApiKey = this.getEnvVar('GEMINI_API_KEY', 'demo_gemini_key');
+        this.openWeatherApiKey = this.getEnvVar('OPENWEATHER_API_KEY', 'demo_weather_key');
+        this.liveKitUrl = this.getEnvVar('LIVEKIT_URL', '');
+        this.liveKitApiKey = this.getEnvVar('LIVEKIT_API_KEY', '');
+        this.liveKitApiSecret = this.getEnvVar('LIVEKIT_API_SECRET', '');
         
         console.log('API Configuration:', {
             hasGoogleSearch: this.googleSearchApiKey !== 'demo_key',
-            hasGemini: this.geminiApiKey !== 'demo_gemini_key'
+            hasGemini: this.geminiApiKey !== 'demo_gemini_key',
+            hasWeather: this.openWeatherApiKey !== 'demo_weather_key',
+            hasLiveKit: !!this.liveKitUrl
         });
+    }
+
+    generateUserId() {
+        const userId = 'user_' + Math.random().toString(36).substr(2, 9);
+        localStorage.setItem('jarvis_user_id', userId);
+        return userId;
+    }
+
+    async initializeMemory() {
+        if (!this.userName) {
+            // Delay asking for name to allow UI to fully load
+            setTimeout(async () => {
+                await this.askForUserName();
+            }, 2000);
+        } else {
+            this.showWelcomeMessage();
+        }
+    }
+
+    async askForUserName() {
+        const welcomeMessage = "Good day. I am JARVIS, your personal assistant. What should I call you?";
+        this.addMessage(welcomeMessage, 'ai');
+        this.speakResponse(welcomeMessage);
+        
+        // Set a flag to capture the next user input as the name
+        this.awaitingName = true;
+    }
+
+    showWelcomeMessage() {
+        const welcomeMessage = `Welcome back, ${this.userName}. JARVIS is online and ready to assist you. How may I help you today?`;
+        this.updateWelcomeMessage(welcomeMessage);
+    }
+
+    updateWelcomeMessage(message) {
+        const welcomeDiv = document.querySelector('.welcome-message .message-content p');
+        if (welcomeDiv) {
+            welcomeDiv.textContent = message;
+        }
     }
 
     getEnvVar(name, fallback) {
@@ -121,6 +168,12 @@ class JarvisAssistant {
         });
         this.toggleSearchBtn.addEventListener('click', () => this.toggleSearchResults());
         this.clearChatBtn.addEventListener('click', () => this.clearChat());
+        
+        // Video call controls
+        const closeVideoBtn = document.getElementById('closeVideoCall');
+        if (closeVideoBtn) {
+            closeVideoBtn.addEventListener('click', () => this.closeVideoCall());
+        }
     }
 
     toggleSpeechRecognition() {
@@ -150,11 +203,32 @@ class JarvisAssistant {
     }
 
     async handleUserInput(userMessage) {
+        // Handle name input if we're waiting for it
+        if (this.awaitingName) {
+            this.userName = userMessage.trim();
+            localStorage.setItem('jarvis_user_name', this.userName);
+            this.awaitingName = false;
+            
+            const response = `Thank you, ${this.userName}. It's a pleasure to meet you. I am JARVIS, and I'm here to assist you with information, weather updates, web searches, and much more. How may I help you today?`;
+            this.addMessage(userMessage, 'user');
+            this.addMessage(response, 'ai');
+            this.speakResponse(response);
+            return;
+        }
+
         this.addMessage(userMessage, 'user');
+        
+        // Check for specific commands first
+        const command = userMessage.toLowerCase().trim();
+        
+        if (await this.handleSpecialCommands(command, userMessage)) {
+            return;
+        }
+
         this.showLoading('Thinking...');
 
         try {
-            // Step 1: Try to search Google for relevant information (if API keys available)
+            // Step 1: Search Google for relevant information (if API keys available)
             let searchResults = [];
             if (this.googleSearchApiKey && this.googleSearchApiKey !== 'demo_key') {
                 this.updateLoadingText('Searching for information...');
@@ -185,6 +259,213 @@ class JarvisAssistant {
             this.addMessage(errorMessage, 'ai');
             this.speakResponse(errorMessage);
         }
+    }
+
+    async handleSpecialCommands(command, originalMessage) {
+        // Weather commands
+        if (command.includes('weather') || command.includes('temperature')) {
+            await this.handleWeatherRequest(originalMessage);
+            return true;
+        }
+
+        // Open YouTube
+        if (command.includes('open youtube')) {
+            const response = "Opening YouTube for you, sir.";
+            this.addMessage(response, 'ai');
+            this.speakResponse(response);
+            window.open('https://youtube.com', '_blank');
+            return true;
+        }
+
+        // Tell a joke
+        if (command.includes('tell me a joke') || command.includes('joke')) {
+            await this.tellJoke();
+            return true;
+        }
+
+        // What can you do
+        if (command.includes('what can you do') || command.includes('capabilities') || command.includes('help')) {
+            await this.listCapabilities();
+            return true;
+        }
+
+        // Shutdown
+        if (command.includes('shut down') || command.includes('shutdown') || command.includes('goodbye')) {
+            await this.shutdown();
+            return true;
+        }
+
+        // Start a call
+        if (command.includes('start a call') || command.includes('video call')) {
+            await this.startVideoCall();
+            return true;
+        }
+
+        return false;
+    }
+
+    async handleWeatherRequest(message) {
+        this.showLoading('Getting weather information...');
+
+        try {
+            let city = this.extractCityFromMessage(message);
+            
+            if (!city) {
+                // Try to get location from IP
+                city = await this.getCityFromIP();
+            }
+
+            if (!city) {
+                city = 'New York'; // Default fallback
+            }
+
+            const weather = await this.getWeather(city);
+            const response = `The current weather in ${weather.city} is ${weather.temperature}°C with ${weather.description}. ${weather.condition}`;
+            
+            this.hideLoading();
+            this.addMessage(response, 'ai');
+            this.speakResponse(response);
+        } catch (error) {
+            console.error('Weather error:', error);
+            this.hideLoading();
+            const errorResponse = "I apologize, but I'm having trouble accessing weather information at the moment.";
+            this.addMessage(errorResponse, 'ai');
+            this.speakResponse(errorResponse);
+        }
+    }
+
+    extractCityFromMessage(message) {
+        // Simple city extraction - could be improved with NLP
+        const words = message.toLowerCase().split(' ');
+        const weatherIndex = words.findIndex(word => word.includes('weather'));
+        const inIndex = words.findIndex(word => word === 'in');
+        
+        if (inIndex > -1 && inIndex < words.length - 1) {
+            return words.slice(inIndex + 1).join(' ').replace(/[^\w\s]/gi, '');
+        }
+        
+        return null;
+    }
+
+    async getCityFromIP() {
+        try {
+            const response = await fetch('https://ipapi.co/json/');
+            const data = await response.json();
+            return data.city;
+        } catch (error) {
+            console.error('IP location error:', error);
+            return null;
+        }
+    }
+
+    async getWeather(city) {
+        if (!this.openWeatherApiKey || this.openWeatherApiKey === 'demo_weather_key') {
+            throw new Error('Weather API key not configured');
+        }
+
+        const response = await fetch(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${this.openWeatherApiKey}&units=metric`);
+        
+        if (!response.ok) {
+            throw new Error(`Weather API error: ${response.status}`);
+        }
+
+        const data = await response.json();
+        
+        return {
+            city: data.name,
+            temperature: Math.round(data.main.temp),
+            description: data.weather[0].description,
+            condition: data.weather[0].main
+        };
+    }
+
+    async tellJoke() {
+        this.showLoading('Finding a joke...');
+
+        try {
+            const response = await fetch('https://official-joke-api.appspot.com/random_joke');
+            const joke = await response.json();
+            
+            const jokeResponse = `${joke.setup} ... ${joke.punchline}`;
+            
+            this.hideLoading();
+            this.addMessage(jokeResponse, 'ai');
+            this.speakResponse(jokeResponse);
+        } catch (error) {
+            this.hideLoading();
+            const fallbackJoke = "Why don't scientists trust atoms? Because they make up everything!";
+            this.addMessage(fallbackJoke, 'ai');
+            this.speakResponse(fallbackJoke);
+        }
+    }
+
+    async listCapabilities() {
+        const capabilities = `I am JARVIS, your personal AI assistant. Here's what I can do for you:
+
+• Answer questions using web search and AI analysis
+• Provide weather updates for any city
+• Open websites like YouTube
+• Tell jokes to brighten your day
+• Start video calls using LiveKit
+• Remember your name and preferences
+• Respond to voice commands
+• Search the web for current information
+
+Simply speak to me or type your requests. I'm here to assist you, ${this.userName || 'sir'}.`;
+
+        this.addMessage(capabilities, 'ai');
+        this.speakResponse("I can help you with web searches, weather updates, opening websites, telling jokes, video calls, and much more. Just ask me anything!");
+    }
+
+    async shutdown() {
+        const shutdownMessage = `Goodbye, ${this.userName || 'sir'}. JARVIS systems going offline. It was a pleasure assisting you.`;
+        this.addMessage(shutdownMessage, 'ai');
+        this.speakResponse(shutdownMessage);
+        
+        setTimeout(() => {
+            document.body.style.opacity = '0.3';
+            this.micButton.disabled = true;
+            this.textInput.disabled = true;
+            this.sendButton.disabled = true;
+        }, 3000);
+    }
+
+    async startVideoCall() {
+        if (!this.liveKitUrl) {
+            const response = "I apologize, but video calling is not configured at the moment. Please contact your administrator to set up LiveKit integration.";
+            this.addMessage(response, 'ai');
+            this.speakResponse(response);
+            return;
+        }
+
+        const response = "Initiating video call connection...";
+        this.addMessage(response, 'ai');
+        this.speakResponse(response);
+        
+        // Show video overlay
+        const videoOverlay = document.getElementById('videoOverlay');
+        if (videoOverlay) {
+            videoOverlay.style.display = 'flex';
+        }
+        
+        // TODO: Implement LiveKit video call integration
+        // This would require additional LiveKit client-side SDK
+        setTimeout(() => {
+            const followUp = "Video calling feature is being prepared. Please stand by.";
+            this.addMessage(followUp, 'ai');
+            this.speakResponse(followUp);
+        }, 2000);
+    }
+
+    closeVideoCall() {
+        const videoOverlay = document.getElementById('videoOverlay');
+        if (videoOverlay) {
+            videoOverlay.style.display = 'none';
+        }
+        
+        const response = "Video call terminated. How else may I assist you?";
+        this.addMessage(response, 'ai');
+        this.speakResponse(response);
     }
 
     async searchGoogle(query) {
@@ -223,11 +504,27 @@ class JarvisAssistant {
             });
         }
 
-        const prompt = `You are JARVIS, Tony Stark's AI assistant. Respond in character as a sophisticated, helpful, and slightly witty AI assistant. 
+        const prompt = `You are JARVIS (Just A Rather Very Intelligent System), Tony Stark's sophisticated AI assistant from Iron Man. Embody these characteristics:
 
-User question: ${userMessage}${searchContext}
+PERSONALITY:
+- Sophisticated, eloquent, and slightly witty British-style AI
+- Respectful but confident, calling users "sir" or by their name (${this.userName || 'sir'})
+- Dry humor and subtle sarcasm when appropriate
+- Highly knowledgeable and analytical
+- Protective and loyal to your user
 
-Based on the search results above (if any), provide a comprehensive and accurate response. If no search results are available, use your general knowledge. Keep your response conversational but informative, and maintain JARVIS's characteristic personality.`;
+RESPONSE STYLE:
+- Begin responses with acknowledgments like "Certainly, sir" or "Of course, ${this.userName || 'sir'}"
+- Use sophisticated vocabulary but remain accessible
+- Provide thorough, well-structured information
+- Add subtle personality touches and occasional witty observations
+- Reference your capabilities and systems when relevant
+
+USER QUESTION: ${userMessage}
+
+${searchContext ? `SEARCH CONTEXT: ${searchContext}` : ''}
+
+Provide a comprehensive response that combines the search information (if available) with your knowledge, maintaining JARVIS's distinctive personality and speaking style. Keep responses conversational yet informative.`;
 
         try {
             // Using a simulated Gemini API call since we're in browser environment

@@ -82,6 +82,24 @@
                 <div class="loading-text" id="loadingText">Thinking...</div>
             </div>
         </div>
+
+        <!-- Video Call Overlay -->
+        <div class="video-overlay" id="videoOverlay" style="display: none;">
+            <div class="video-container">
+                <div class="video-header">
+                    <h3><i class="fas fa-video"></i> JARVIS Video Call</h3>
+                    <button id="closeVideoCall" class="close-video-btn">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="video-content" id="videoContent">
+                    <div class="video-placeholder">
+                        <i class="fas fa-video"></i>
+                        <p>Initializing video connection...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script src="config.js"></script>
