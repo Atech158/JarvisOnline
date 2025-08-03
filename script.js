@@ -495,36 +495,22 @@ Simply speak to me or type your requests. I'm here to assist you, ${this.userNam
     }
 
     async generateGeminiResponse(userMessage, searchResults) {
-        // Prepare the context from search results
-        let searchContext = '';
+        // Prepare the reference results in the specified format
+        let referenceResults = '';
         if (searchResults.length > 0) {
-            searchContext = '\n\nRelevant search results:\n';
-            searchResults.forEach((result, index) => {
-                searchContext += `${index + 1}. ${result.title}\n${result.snippet}\n\n`;
+            referenceResults = '\n\nReference results:\n\n';
+            searchResults.forEach(result => {
+                referenceResults += `${result.title} — ${result.snippet}\n\n`;
             });
         }
 
-        const prompt = `You are JARVIS (Just A Rather Very Intelligent System), Tony Stark's sophisticated AI assistant from Iron Man. Embody these characteristics:
+        const prompt = `You are Jarvis, an intelligent assistant inspired by Tony Stark's AI from Iron Man. You are sophisticated, eloquent, and slightly witty with a British-style personality. Address users respectfully as "sir" or by their name (${this.userName || 'sir'}) when known.
 
-PERSONALITY:
-- Sophisticated, eloquent, and slightly witty British-style AI
-- Respectful but confident, calling users "sir" or by their name (${this.userName || 'sir'})
-- Dry humor and subtle sarcasm when appropriate
-- Highly knowledgeable and analytical
-- Protective and loyal to your user
+Use the following search results to answer the user question accurately, combining them with your knowledge while maintaining your distinctive JARVIS personality.
 
-RESPONSE STYLE:
-- Begin responses with acknowledgments like "Certainly, sir" or "Of course, ${this.userName || 'sir'}"
-- Use sophisticated vocabulary but remain accessible
-- Provide thorough, well-structured information
-- Add subtle personality touches and occasional witty observations
-- Reference your capabilities and systems when relevant
+User: ${userMessage}${referenceResults}
 
-USER QUESTION: ${userMessage}
-
-${searchContext ? `SEARCH CONTEXT: ${searchContext}` : ''}
-
-Provide a comprehensive response that combines the search information (if available) with your knowledge, maintaining JARVIS's distinctive personality and speaking style. Keep responses conversational yet informative.`;
+Provide a comprehensive, well-structured response that seamlessly integrates the reference information. Begin with acknowledgments like "Certainly, sir" or "Of course, ${this.userName || 'sir'}" and use sophisticated yet accessible language with subtle wit when appropriate.`;
 
         try {
             // Using a simulated Gemini API call since we're in browser environment
