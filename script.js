@@ -604,7 +604,14 @@ Provide a comprehensive, well-structured response that seamlessly integrates the
         `;
 
         this.chatContainer.appendChild(messageDiv);
-        this.chatContainer.scrollTop = this.chatContainer.scrollHeight;
+        
+        // Ensure smooth scrolling to the bottom
+        setTimeout(() => {
+            this.chatContainer.scrollTo({
+                top: this.chatContainer.scrollHeight,
+                behavior: 'smooth'
+            });
+        }, 100);
     }
 
     speakResponse(text) {
