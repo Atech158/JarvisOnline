@@ -8,6 +8,10 @@ class JarvisAssistant {
         this.userName = localStorage.getItem('jarvis_user_name') || null;
         this.userId = localStorage.getItem('jarvis_user_id') || this.generateUserId();
         
+        // Response caching for faster responses
+        this.responseCache = new Map();
+        this.cacheExpiry = 5 * 60 * 1000; // 5 minutes
+        
         this.initializeElements();
         this.initializeSpeechRecognition();
         this.bindEvents();
@@ -15,28 +19,52 @@ class JarvisAssistant {
         this.initializeMemory();
         this.setupAccountSystem();
         
-        // API configuration - load after a short delay to allow config to load
-        setTimeout(() => {
-            this.loadApiConfiguration();
-        }, 1000);
+        // API configuration - load immediately for faster startup
+        this.loadApiConfiguration();
     }
 
-    loadApiConfiguration() {
-        this.googleSearchApiKey = this.getEnvVar('GOOGLE_SEARCH_API_KEY', 'demo_key');
-        this.searchEngineId = this.getEnvVar('SEARCH_ENGINE_ID', 'demo_cx');
-        this.geminiApiKey = this.getEnvVar('GEMINI_API_KEY', 'demo_gemini_key');
-        this.openWeatherApiKey = this.getEnvVar('OPENWEATHER_API_KEY', 'demo_weather_key');
+    async loadApiConfiguration() {
+        // Try to load from server first, then fallback to environment
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 1000);
+            
+            const response = await fetch('/config', { signal: controller.signal });
+            clearTimeout(timeoutId);
+            
+            if (response.ok) {
+                const config = await response.json();
+                this.googleSearchApiKey = config.GOOGLE_SEARCH_API_KEY || '';
+                this.searchEngineId = config.SEARCH_ENGINE_ID || '';
+                this.geminiApiKey = config.GEMINI_API_KEY || '';
+                this.openWeatherApiKey = config.OPENWEATHER_API_KEY || '';
+                this.liveKitUrl = config.LIVEKIT_URL || '';
+                this.liveKitApiKey = config.LIVEKIT_API_KEY || '';
+                this.liveKitApiSecret = config.LIVEKIT_API_SECRET || '';
+                console.log('JARVIS configuration loaded from server');
+            } else {
+                this.loadEnvironmentFallback();
+            }
+        } catch (error) {
+            this.loadEnvironmentFallback();
+        }
+        
+        console.log('API Configuration:', {
+            hasGoogleSearch: !!this.googleSearchApiKey,
+            hasGemini: !!this.geminiApiKey,
+            hasWeather: !!this.openWeatherApiKey,
+            hasLiveKit: !!this.liveKitUrl
+        });
+    }
+
+    loadEnvironmentFallback() {
+        this.googleSearchApiKey = this.getEnvVar('GOOGLE_SEARCH_API_KEY', '');
+        this.searchEngineId = this.getEnvVar('SEARCH_ENGINE_ID', '');
+        this.geminiApiKey = this.getEnvVar('GEMINI_API_KEY', '');
+        this.openWeatherApiKey = this.getEnvVar('OPENWEATHER_API_KEY', '');
         this.liveKitUrl = this.getEnvVar('LIVEKIT_URL', '');
         this.liveKitApiKey = this.getEnvVar('LIVEKIT_API_KEY', '');
         this.liveKitApiSecret = this.getEnvVar('LIVEKIT_API_SECRET', '');
-        
-        console.log('API Configuration:', {
-            hasGoogleSearch: this.googleSearchApiKey !== 'demo_key' && !!this.googleSearchApiKey,
-            hasGemini: this.geminiApiKey !== 'demo_gemini_key' && !!this.geminiApiKey,
-            hasWeather: this.openWeatherApiKey !== 'demo_weather_key' && !!this.openWeatherApiKey,
-            hasLiveKit: !!this.liveKitUrl,
-            weatherKey: this.openWeatherApiKey ? this.openWeatherApiKey.substring(0, 8) + '...' : 'not found'
-        });
     }
 
     generateUserId() {
@@ -227,6 +255,15 @@ class JarvisAssistant {
             return;
         }
 
+        // Check cache for faster responses
+        const cacheKey = this.getCacheKey(userMessage);
+        const cachedResponse = this.getFromCache(cacheKey);
+        if (cachedResponse) {
+            this.addMessage(cachedResponse, 'ai');
+            this.speakResponse(cachedResponse);
+            return;
+        }
+
         this.showLoading('Thinking...');
 
         try {
@@ -240,11 +277,11 @@ class JarvisAssistant {
                 promises.push(this.searchGoogle(userMessage));
             }
 
-            // Wait for search results (if any)
+            // Wait for search results (if any) with faster timeout
             if (promises.length > 0) {
                 searchResults = await Promise.race([
                     promises[0],
-                    new Promise((_, reject) => setTimeout(() => reject(new Error('Search timeout')), 4000))
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('Search timeout')), 2000))
                 ]).catch((error) => {
                     console.warn('Search failed or timed out:', error);
                     return [];
@@ -258,6 +295,9 @@ class JarvisAssistant {
             // Step 2: Generate response using Gemini with search context
             this.updateLoadingText('Generating response...');
             const response = await this.generateGeminiResponse(userMessage, searchResults);
+
+            // Cache the response for faster future access
+            this.saveToCache(cacheKey, response);
 
             this.hideLoading();
             this.addMessage(response, 'ai');
@@ -593,14 +633,14 @@ Answer concisely as JARVIS would. No unnecessary words.`;
             }],
             generationConfig: {
                 temperature: 0.7,
-                topK: 40,
-                topP: 0.95,
-                maxOutputTokens: 1024, // Reduced for faster responses
+                topK: 20,
+                topP: 0.8,
+                maxOutputTokens: 512, // Further reduced for much faster responses
             },
         };
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+        const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout for faster responses
 
         try {
             const response = await fetch(url, {
@@ -1064,6 +1104,53 @@ Answer concisely as JARVIS would. No unnecessary words.`;
             hash = hash & hash; // Convert to 32bit integer
         }
         return hash.toString();
+    }
+
+    // Response caching methods for faster responses
+    getCacheKey(message) {
+        return message.toLowerCase().trim().replace(/[^\w\s]/g, '').replace(/\s+/g, '_');
+    }
+
+    getFromCache(key) {
+        const cached = this.responseCache.get(key);
+        if (cached && (Date.now() - cached.timestamp) < this.cacheExpiry) {
+            return cached.response;
+        }
+        if (cached) {
+            this.responseCache.delete(key); // Remove expired cache
+        }
+        return null;
+    }
+
+    saveToCache(key, response) {
+        // Only cache short responses to avoid memory issues
+        if (response.length < 200) {
+            this.responseCache.set(key, {
+                response: response,
+                timestamp: Date.now()
+            });
+        }
+        
+        // Clean up old cache entries
+        if (this.responseCache.size > 50) {
+            const oldestKey = this.responseCache.keys().next().value;
+            this.responseCache.delete(oldestKey);
+        }
+    }
+
+    needsWebSearch(message) {
+        // Skip search for simple questions to speed up responses
+        const simplePatterns = [
+            /^(hi|hello|hey|good morning|good afternoon|good evening)/i,
+            /what.*your.*name/i,
+            /how.*are.*you/i,
+            /thank.*you/i,
+            /yes|no|ok|okay/i,
+            /tell.*joke/i,
+            /what.*can.*you.*do/i
+        ];
+        
+        return !simplePatterns.some(pattern => pattern.test(message));
     }
 }
 
