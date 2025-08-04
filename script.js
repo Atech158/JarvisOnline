@@ -19,8 +19,8 @@ class JarvisAssistant {
         this.initializeMemory();
         this.setupAccountSystem();
         
-        // API configuration - load immediately for faster startup
-        this.loadApiConfiguration();
+        // API configuration - load asynchronously to avoid blocking UI
+        this.loadApiConfiguration().catch(console.error);
     }
 
     async loadApiConfiguration() {
@@ -306,14 +306,17 @@ class JarvisAssistant {
         } catch (error) {
             console.error('Error processing user input:', error);
             this.hideLoading();
-            let errorMessage = 'I apologize, but I encountered an error while processing your request.';
             
+            let response;
             if (error.message.includes('Gemini API key')) {
-                errorMessage = 'Sir, I need a Gemini API key to access my advanced reasoning systems. Please configure the API key to enable my full capabilities.';
+                // Use fallback responses when API key is not available
+                response = this.getFallbackResponse(userMessage);
+            } else {
+                response = 'I apologize, but I encountered an error while processing your request. Please try again.';
             }
             
-            this.addMessage(errorMessage, 'ai');
-            this.speakResponse(errorMessage);
+            this.addMessage(response, 'ai');
+            this.speakResponse(response);
         }
     }
 
@@ -619,7 +622,8 @@ Answer concisely as JARVIS would. No unnecessary words.`;
 
     async callGeminiAPI(prompt) {
         const apiKey = this.geminiApiKey;
-        if (!apiKey || apiKey === 'demo_gemini_key') {
+        if (!apiKey || apiKey === 'demo_gemini_key' || apiKey === '') {
+            console.error('Gemini API key not available:', apiKey);
             throw new Error('Gemini API key not configured');
         }
 
@@ -1151,6 +1155,38 @@ Answer concisely as JARVIS would. No unnecessary words.`;
         ];
         
         return !simplePatterns.some(pattern => pattern.test(message));
+    }
+
+    getFallbackResponse(message) {
+        const msg = message.toLowerCase().trim();
+        
+        // Greetings
+        if (/^(hi|hello|hey|good morning|good afternoon|good evening)/.test(msg)) {
+            return "Hello! I'm JARVIS, your AI assistant. How may I help you today?";
+        }
+        
+        // Identity questions
+        if (/what.*your.*name/.test(msg) || /who.*are.*you/.test(msg)) {
+            return "I am JARVIS, your Just A Rather Very Intelligent System. I'm here to assist you with various tasks.";
+        }
+        
+        // Status questions
+        if (/how.*are.*you/.test(msg)) {
+            return "All systems are operational, sir. How may I assist you today?";
+        }
+        
+        // Capabilities
+        if (/what.*can.*you.*do/.test(msg) || /help/.test(msg)) {
+            return "I can help with weather updates, web searches, jokes, voice commands, and general assistance. My advanced AI features require API configuration.";
+        }
+        
+        // Thank you
+        if (/thank.*you/.test(msg)) {
+            return "You're welcome, sir. Always happy to assist.";
+        }
+        
+        // Default fallback
+        return "I'm currently running in limited mode. Please ensure API keys are configured for full functionality, or try basic commands like weather, jokes, or questions about my capabilities.";
     }
 }
 
